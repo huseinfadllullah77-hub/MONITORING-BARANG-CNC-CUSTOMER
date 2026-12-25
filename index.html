@@ -1,0 +1,1540 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor Barang Masuk — Antrean Terlama (FIFO)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    .tab-active {
+      color: #0f172a;
+      border-bottom: 2px solid #2563eb;
+      font-weight: 600;
+    }
+    .tab-inactive {
+      color: #64748b;
+      border-bottom: 2px solid transparent;
+    }
+    .tab-inactive:hover {
+      color: #334155;
+    }
+    .fade-in {
+      animation: fadeIn 0.18s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .modal-backdrop {
+      background-color: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(2px);
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex items-center justify-between h-16 gap-3">
+        <!-- Brand -->
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <i data-lucide="warehouse" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-base sm:text-lg font-bold text-slate-900 truncate leading-tight">Monitor Barang Masuk</h1>
+            <p class="text-xs text-slate-500 truncate hidden sm:block">Prioritas Antrean Barang Terlama (FIFO)</p>
+          </div>
+        </div>
+
+        <!-- Primary Actions -->
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="btnOpenImport" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition cursor-pointer" title="Import CSV">
+            <i data-lucide="upload" class="w-4 h-4"></i>
+            <span class="hidden md:inline">Import</span>
+          </button>
+          <button id="btnExportCsv" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition cursor-pointer" title="Export CSV">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span class="hidden md:inline">Export</span>
+          </button>
+          <button id="btnOpenAdd" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm transition cursor-pointer">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Tambah Barang</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="flex items-center gap-5 sm:gap-7 -mb-px overflow-x-auto" aria-label="Menu utama">
+        <button id="tabQueue" type="button" data-tab="queue" class="tab-active py-3 text-sm whitespace-nowrap inline-flex items-center gap-2 transition cursor-pointer">
+          <i data-lucide="clock-alert" class="w-4 h-4"></i>
+          <span>Barang Terlama (FIFO)</span>
+          <span id="badgeActiveCount" class="ml-0.5 px-2 py-0.5 text-xs font-semibold rounded-full bg-blue-50 text-blue-700">0</span>
+        </button>
+        <button id="tabAnalytics" type="button" data-tab="analytics" class="tab-inactive py-3 text-sm whitespace-nowrap inline-flex items-center gap-2 transition cursor-pointer">
+          <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+          <span>Ringkasan & Grafik</span>
+        </button>
+        <button id="tabHistory" type="button" data-tab="history" class="tab-inactive py-3 text-sm whitespace-nowrap inline-flex items-center gap-2 transition cursor-pointer">
+          <i data-lucide="history" class="w-4 h-4"></i>
+          <span>Riwayat Keluar</span>
+          <span id="badgeHistoryCount" class="ml-0.5 px-2 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-600">0</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full">
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6" aria-label="Statistik barang masuk">
+      <button type="button" id="kpiAll" class="text-left bg-white border border-slate-200 rounded-xl p-4 hover:border-blue-300 transition shadow-sm cursor-pointer">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-medium text-slate-500">Total Batch Aktif</span>
+          <span class="w-7 h-7 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center">
+            <i data-lucide="boxes" class="w-4 h-4"></i>
+          </span>
+        </div>
+        <p id="statTotalBatches" class="text-2xl font-bold text-slate-900">0</p>
+        <p id="statTotalUnits" class="text-xs text-slate-500 mt-1">0 unit tersimpan</p>
+      </button>
+
+      <button type="button" id="kpiOldest" class="text-left bg-white border border-slate-200 rounded-xl p-4 hover:border-indigo-300 transition shadow-sm cursor-pointer">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-medium text-slate-500">Paling Lama Masuk</span>
+          <span class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+            <i data-lucide="hourglass" class="w-4 h-4"></i>
+          </span>
+        </div>
+        <p id="statOldestDays" class="text-2xl font-bold text-indigo-700">0 hr</p>
+        <p id="statOldestName" class="text-xs text-slate-500 mt-1 truncate">-</p>
+      </button>
+
+      <button type="button" id="kpiCritical" class="text-left bg-white border border-rose-200 rounded-xl p-4 hover:bg-rose-50/40 transition shadow-sm cursor-pointer">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-medium text-rose-700">Kritis (&gt; 60 Hari)</span>
+          <span class="w-7 h-7 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center">
+            <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+          </span>
+        </div>
+        <p id="statCriticalCount" class="text-2xl font-bold text-rose-600">0</p>
+        <p class="text-xs text-rose-600/80 mt-1">Klik untuk filter</p>
+      </button>
+
+      <button type="button" id="kpiWarning" class="text-left bg-white border border-amber-200 rounded-xl p-4 hover:bg-amber-50/40 transition shadow-sm cursor-pointer">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-medium text-amber-700">Perhatian (30–60 Hr)</span>
+          <span class="w-7 h-7 rounded-lg bg-amber-100 text-amber-600 flex items-center justify-center">
+            <i data-lucide="clock" class="w-4 h-4"></i>
+          </span>
+        </div>
+        <p id="statWarningCount" class="text-2xl font-bold text-amber-600">0</p>
+        <p class="text-xs text-amber-600/80 mt-1">Klik untuk filter</p>
+      </button>
+    </section>
+
+    <!-- View 1: Antrean Barang Terlama (FIFO) -->
+    <section id="viewQueue" class="fade-in">
+      <!-- Filter & Sort Bar -->
+      <div class="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 mb-4 shadow-sm">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+          <div class="lg:col-span-4 relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="searchInput" type="text" placeholder="Cari kode, nama barang, supplier, rak..." class="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+          </div>
+
+          <div class="lg:col-span-3">
+            <select id="filterAge" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+              <option value="all">Semua Lama Mengendap</option>
+              <option value="critical">Kritis (&gt; 60 hari)</option>
+              <option value="warning">Perhatian (30–60 hari)</option>
+              <option value="normal">Normal (14–29 hari)</option>
+              <option value="fresh">Baru Masuk (&lt; 14 hari)</option>
+            </select>
+          </div>
+
+          <div class="lg:col-span-2">
+            <select id="filterCategory" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+              <option value="all">Semua Kategori</option>
+            </select>
+          </div>
+
+          <div class="lg:col-span-3 flex items-center gap-2">
+            <select id="sortSelect" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+              <option value="oldest">Urutkan: Terlama Masuk</option>
+              <option value="newest">Urutkan: Terbaru Masuk</option>
+              <option value="qty_desc">Urutkan: Stok Terbanyak</option>
+              <option value="name_asc">Urutkan: Nama A–Z</option>
+            </select>
+            <button id="btnResetFilter" type="button" class="px-2.5 py-2 text-slate-500 hover:text-slate-800 border border-slate-200 rounded-lg hover:bg-slate-50 transition shrink-0 cursor-pointer" title="Reset Filter">
+              <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500">
+          <div class="flex items-center gap-2">
+            <span id="filterSummary">Menampilkan 0 barang</span>
+            <span id="activeSortLabel" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-medium">
+              <i data-lucide="arrow-up-narrow-wide" class="w-3 h-3"></i>
+              Prioritas Terlama
+            </span>
+          </div>
+          <div class="flex items-center gap-3">
+            <span>Patokan tanggal hari ini: <strong id="todayLabel" class="text-slate-700"></strong></span>
+            <button id="btnResetSample" type="button" class="text-slate-500 hover:text-blue-600 underline underline-offset-2 cursor-pointer">Reset data contoh</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop Table View -->
+      <div class="hidden md:block bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+              <tr>
+                <th class="px-4 py-3 w-14 text-center">No</th>
+                <th class="px-4 py-3">Barang & Kode Batch</th>
+                <th class="px-4 py-3">Kategori & Rak</th>
+                <th class="px-4 py-3">Tgl Masuk</th>
+                <th class="px-4 py-3 w-48">Lama Mengendap</th>
+                <th class="px-4 py-3 text-right">Stok</th>
+                <th class="px-4 py-3 text-center">Status</th>
+                <th class="px-4 py-3 text-right w-40">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="tableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Mobile Card View -->
+      <div id="cardList" class="md:hidden space-y-3"></div>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="hidden bg-white border border-dashed border-slate-300 rounded-xl p-10 text-center">
+        <div class="w-12 h-12 mx-auto mb-3 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
+          <i data-lucide="inbox" class="w-6 h-6"></i>
+        </div>
+        <h3 class="text-base font-semibold text-slate-800">Tidak ada data barang yang cocok</h3>
+        <p class="text-sm text-slate-500 mt-1 mb-4">Coba ubah kata kunci pencarian, filter umur barang, atau tambahkan barang baru.</p>
+        <button id="btnEmptyAdd" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition cursor-pointer">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          Tambah Barang Masuk
+        </button>
+      </div>
+    </section>
+
+    <!-- View 2: Ringkasan & Grafik -->
+    <section id="viewAnalytics" class="hidden fade-in space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+          <div class="mb-4">
+            <h2 class="text-base font-semibold text-slate-900">Distribusi Umur Barang</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Jumlah batch berdasarkan lamanya tersimpan di gudang</p>
+          </div>
+          <div class="relative h-72">
+            <canvas id="chartAging"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+          <div class="mb-4">
+            <h2 class="text-base font-semibold text-slate-900">Total Unit per Kategori</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Perbandingan jumlah stok aktif di setiap kategori</p>
+          </div>
+          <div class="relative h-72">
+            <canvas id="chartCategory"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top 5 Oldest Highlight -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900">5 Barang Paling Lama Mengendap</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Prioritas utama untuk segera dikeluarkan (FIFO)</p>
+          </div>
+          <button id="btnBackToQueue" type="button" class="text-xs font-medium text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 cursor-pointer">
+            Lihat semua
+            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <div id="topOldestList" class="divide-y divide-slate-100"></div>
+      </div>
+    </section>
+
+    <!-- View 3: Riwayat Barang Keluar -->
+    <section id="viewHistory" class="hidden fade-in">
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900">Riwayat Barang Keluar</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Catatan batch yang sudah diproses keluar dari antrean gudang</p>
+          </div>
+          <button id="btnClearHistory" type="button" class="text-xs font-medium text-rose-600 hover:text-rose-700 px-3 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 transition cursor-pointer">
+            Bersihkan Riwayat
+          </button>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+              <tr>
+                <th class="px-4 py-3">Tgl Keluar</th>
+                <th class="px-4 py-3">Barang & Kode Batch</th>
+                <th class="px-4 py-3">Tgl Masuk</th>
+                <th class="px-4 py-3">Durasi Simpan</th>
+                <th class="px-4 py-3 text-right">Qty Keluar</th>
+                <th class="px-4 py-3">Penerima / Tujuan</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+
+        <div id="emptyHistory" class="hidden p-10 text-center">
+          <div class="w-11 h-11 mx-auto mb-3 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
+            <i data-lucide="clipboard-list" class="w-5 h-5"></i>
+          </div>
+          <p class="text-sm font-medium text-slate-700">Belum ada barang yang dikeluarkan</p>
+          <p class="text-xs text-slate-500 mt-1">Klik tombol <strong>Keluarkan</strong> pada menu Barang Terlama untuk mencatat perpindahan barang.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal: Add / Edit Barang -->
+  <div id="modalItem" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto fade-in">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white">
+        <h2 id="modalItemTitle" class="text-base font-bold text-slate-900">Tambah Barang Masuk</h2>
+        <button type="button" data-close="modalItem" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="formItem" class="p-6 space-y-4">
+        <input type="hidden" id="itemId" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="itemCode" class="block text-xs font-medium text-slate-700 mb-1">Kode / No. Batch <span class="text-rose-500">*</span></label>
+            <input id="itemCode" type="text" required placeholder="BM-2026-015" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+          </div>
+          <div>
+            <label for="itemDate" class="block text-xs font-medium text-slate-700 mb-1">Tanggal Masuk <span class="text-rose-500">*</span></label>
+            <input id="itemDate" type="date" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+          </div>
+        </div>
+
+        <div>
+          <label for="itemName" class="block text-xs font-medium text-slate-700 mb-1">Nama Barang <span class="text-rose-500">*</span></label>
+          <input id="itemName" type="text" required placeholder="Contoh: Kabel NYM 2x1.5mm (Roll)" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="itemCategory" class="block text-xs font-medium text-slate-700 mb-1">Kategori <span class="text-rose-500">*</span></label>
+            <input id="itemCategory" list="categorySuggestions" required placeholder="Pilih / ketik kategori" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+            <datalist id="categorySuggestions">
+              <option value="Elektronik"></option>
+              <option value="Bahan Baku"></option>
+              <option value="Kemasan"></option>
+              <option value="Makanan & Minuman"></option>
+              <option value="Suku Cadang"></option>
+              <option value="Alat Kerja"></option>
+            </datalist>
+          </div>
+          <div>
+            <label for="itemLocation" class="block text-xs font-medium text-slate-700 mb-1">Lokasi Rak <span class="text-rose-500">*</span></label>
+            <input id="itemLocation" type="text" required placeholder="Contoh: Rak A-02" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="sm:col-span-1">
+            <label for="itemQty" class="block text-xs font-medium text-slate-700 mb-1">Jumlah <span class="text-rose-500">*</span></label>
+            <input id="itemQty" type="number" min="1" step="1" required placeholder="50" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+          </div>
+          <div class="sm:col-span-1">
+            <label for="itemUnit" class="block text-xs font-medium text-slate-700 mb-1">Satuan <span class="text-rose-500">*</span></label>
+            <input id="itemUnit" type="text" required placeholder="Pcs / Dus / Kg" value="Pcs" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+          </div>
+          <div class="sm:col-span-1">
+            <label for="itemSupplier" class="block text-xs font-medium text-slate-700 mb-1">Supplier</label>
+            <input id="itemSupplier" type="text" placeholder="PT Sumber Jaya" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+          </div>
+        </div>
+
+        <div>
+          <label for="itemNotes" class="block text-xs font-medium text-slate-700 mb-1">Catatan</label>
+          <textarea id="itemNotes" rows="2" placeholder="Kondisi barang, nomor surat jalan, dll." class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"></textarea>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" data-close="modalItem" class="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">Batal</button>
+          <button type="submit" class="px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm cursor-pointer">Simpan Barang</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Keluarkan Barang (Dispatch) -->
+  <div id="modalDispatch" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-md fade-in">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="text-base font-bold text-slate-900">Keluarkan Barang</h2>
+        <button type="button" data-close="modalDispatch" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="formDispatch" class="p-6 space-y-4">
+        <input type="hidden" id="dispatchItemId" />
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-sm">
+          <p id="dispatchItemName" class="font-semibold text-slate-900">-</p>
+          <p id="dispatchItemMeta" class="text-xs text-slate-500 mt-0.5">-</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label for="dispatchQty" class="block text-xs font-medium text-slate-700 mb-1">Jumlah Keluar <span class="text-rose-500">*</span></label>
+            <input id="dispatchQty" type="number" min="1" step="1" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+            <p id="dispatchMaxHint" class="text-xs text-slate-500 mt-1">Tersedia: 0</p>
+          </div>
+          <div>
+            <label for="dispatchDate" class="block text-xs font-medium text-slate-700 mb-1">Tanggal Keluar <span class="text-rose-500">*</span></label>
+            <input id="dispatchDate" type="date" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+          </div>
+        </div>
+
+        <div>
+          <label for="dispatchRecipient" class="block text-xs font-medium text-slate-700 mb-1">Penerima / Tujuan</label>
+          <input id="dispatchRecipient" type="text" placeholder="Contoh: Tim Produksi / Toko Cabang" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" data-close="modalDispatch" class="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">Batal</button>
+          <button type="submit" class="px-4 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 shadow-sm cursor-pointer">Proses Keluar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Import CSV -->
+  <div id="modalImport" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg fade-in">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="text-base font-bold text-slate-900">Import Data CSV</h2>
+        <button type="button" data-close="modalImport" class="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4">
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Unggah file CSV atau tempel baris data dengan urutan kolom:<br />
+          <code class="text-[11px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">kode,nama,kategori,supplier,lokasi,tanggal_masuk,qty,satuan,catatan</code>
+        </p>
+
+        <div class="flex items-center gap-2">
+          <input id="csvFileInput" type="file" accept=".csv,text/csv" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer" />
+          <button id="btnDownloadTemplate" type="button" class="shrink-0 text-xs font-medium text-blue-600 hover:underline cursor-pointer">Contoh CSV</button>
+        </div>
+
+        <div>
+          <label for="csvTextArea" class="block text-xs font-medium text-slate-700 mb-1">Atau tempel teks CSV di sini:</label>
+          <textarea id="csvTextArea" rows="5" placeholder="BM-2026-099,Lampu LED 12W,Elektronik,PT Cahaya,Rak A-01,2026-09-15,40,Pcs,Surat jalan #441" class="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"></textarea>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+          <label class="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+            <input id="csvReplaceMode" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+            Ganti semua data saat ini
+          </label>
+          <div class="flex items-center gap-2">
+            <button type="button" data-close="modalImport" class="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">Batal</button>
+            <button id="btnProcessImport" type="button" class="px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 cursor-pointer">Import Data</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Confirm Delete -->
+  <div id="modalConfirm" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 fade-in">
+      <div class="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mb-3">
+        <i data-lucide="trash-2" class="w-5 h-5"></i>
+      </div>
+      <h3 id="confirmTitle" class="text-base font-bold text-slate-900">Hapus Data?</h3>
+      <p id="confirmMessage" class="text-sm text-slate-600 mt-1 mb-5">Tindakan ini tidak dapat dibatalkan.</p>
+      <div class="flex items-center justify-end gap-2">
+        <button type="button" data-close="modalConfirm" class="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">Batal</button>
+        <button id="btnConfirmAction" type="button" class="px-4 py-2 text-sm font-semibold text-white bg-rose-600 rounded-lg hover:bg-rose-700 cursor-pointer">Ya, Hapus</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY_ITEMS = 'monitor_barang_masuk_items_v1';
+      const STORAGE_KEY_HISTORY = 'monitor_barang_masuk_history_v1';
+
+      // --- Date Helpers ---
+      function toIsoDate(date) {
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const d = String(date.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      function getTodayDate() {
+        const now = new Date();
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      }
+
+      function daysAgoIso(days) {
+        const d = getTodayDate();
+        d.setDate(d.getDate() - days);
+        return toIsoDate(d);
+      }
+
+      function parseIsoDate(str) {
+        if (!str) return getTodayDate();
+        const parts = str.split('-').map(Number);
+        if (parts.length !== 3 || parts.some(isNaN)) return getTodayDate();
+        return new Date(parts[0], parts[1] - 1, parts[2]);
+      }
+
+      function getAgeDays(entryDateStr, refDate = getTodayDate()) {
+        const entry = parseIsoDate(entryDateStr);
+        const diffMs = refDate.getTime() - entry.getTime();
+        return Math.max(0, Math.floor(diffMs / 86400000));
+      }
+
+      function formatDateId(dateStr) {
+        const d = parseIsoDate(dateStr);
+        return d.toLocaleDateString('id-ID', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric'
+        });
+      }
+
+      function getAgeStatus(days) {
+        if (days > 60) {
+          return {
+            key: 'critical',
+            label: 'Kritis',
+            badge: 'bg-rose-100 text-rose-700 border border-rose-200',
+            bar: 'bg-rose-500',
+            text: 'text-rose-600'
+          };
+        }
+        if (days >= 30) {
+          return {
+            key: 'warning',
+            label: 'Perhatian',
+            badge: 'bg-amber-100 text-amber-800 border border-amber-200',
+            bar: 'bg-amber-500',
+            text: 'text-amber-600'
+          };
+        }
+        if (days >= 14) {
+          return {
+            key: 'normal',
+            label: 'Normal',
+            badge: 'bg-sky-100 text-sky-700 border border-sky-200',
+            bar: 'bg-sky-500',
+            text: 'text-sky-700'
+          };
+        }
+        return {
+          key: 'fresh',
+          label: 'Baru',
+          badge: 'bg-emerald-100 text-emerald-700 border border-emerald-200',
+          bar: 'bg-emerald-500',
+          text: 'text-emerald-700'
+        };
+      }
+
+      // --- Default Sample Data (relative to today so aging tiers stay vivid) ---
+      function createSampleItems() {
+        return [
+          {
+            id: 'bm-1',
+            code: 'BM-26-001',
+            name: 'Kardus Packing Polos 40x30cm',
+            category: 'Kemasan',
+            supplier: 'CV Karton Jaya',
+            location: 'Rak C-01',
+            entryDate: daysAgoIso(94),
+            qty: 180,
+            unit: 'Pcs',
+            notes: 'Batch lama, prioritaskan untuk pengiriman reguler'
+          },
+          {
+            id: 'bm-2',
+            code: 'BM-26-002',
+            name: 'Baterai Lithium AA (Pack 4)',
+            category: 'Elektronik',
+            supplier: 'PT Energi Nusantara',
+            location: 'Rak A-04',
+            entryDate: daysAgoIso(76),
+            qty: 65,
+            unit: 'Pack',
+            notes: 'Cek segel sebelum keluar'
+          },
+          {
+            id: 'bm-3',
+            code: 'BM-26-003',
+            name: 'Tepung Terigu Serbaguna 25kg',
+            category: 'Bahan Baku',
+            supplier: 'PT Pangan Makmur',
+            location: 'Palet B-02',
+            entryDate: daysAgoIso(62),
+            qty: 24,
+            unit: 'Karung',
+            notes: 'Simpan di area kering'
+          },
+          {
+            id: 'bm-4',
+            code: 'BM-26-004',
+            name: 'Lakban Bening 48mm x 90m',
+            category: 'Kemasan',
+            supplier: 'CV Karton Jaya',
+            location: 'Rak C-03',
+            entryDate: daysAgoIso(49),
+            qty: 120,
+            unit: 'Roll',
+            notes: 'SJ #1189'
+          },
+          {
+            id: 'bm-5',
+            code: 'BM-26-005',
+            name: 'Bearing Roda 6204-2RS',
+            category: 'Suku Cadang',
+            supplier: 'Toko Teknik Mandiri',
+            location: 'Rak D-02',
+            entryDate: daysAgoIso(37),
+            qty: 40,
+            unit: 'Pcs',
+            notes: 'Untuk perawatan mesin line 2'
+          },
+          {
+            id: 'bm-6',
+            code: 'BM-26-006',
+            name: 'Kopi Bubuk Robusta 1kg',
+            category: 'Makanan & Minuman',
+            supplier: 'UD Kopi Toraja',
+            location: 'Rak E-01',
+            entryDate: daysAgoIso(31),
+            qty: 30,
+            unit: 'Pack',
+            notes: 'Aroma terjaga, tutup rapat'
+          },
+          {
+            id: 'bm-7',
+            code: 'BM-26-007',
+            name: 'Kabel Power AC 1.5m',
+            category: 'Elektronik',
+            supplier: 'PT Cahaya Abadi',
+            location: 'Rak A-02',
+            entryDate: daysAgoIso(21),
+            qty: 85,
+            unit: 'Pcs',
+            notes: 'SNI terverifikasi'
+          },
+          {
+            id: 'bm-8',
+            code: 'BM-26-008',
+            name: 'Sarung Tangan Safety Nitril',
+            category: 'Alat Kerja',
+            supplier: 'CV Karya Aman',
+            location: 'Rak F-01',
+            entryDate: daysAgoIso(15),
+            qty: 15,
+            unit: 'Box',
+            notes: 'Ukuran L & XL'
+          },
+          {
+            id: 'bm-9',
+            code: 'BM-26-009',
+            name: 'Adaptor 12V 2A Universal',
+            category: 'Elektronik',
+            supplier: 'PT Energi Nusantara',
+            location: 'Rak A-01',
+            entryDate: daysAgoIso(8),
+            qty: 50,
+            unit: 'Pcs',
+            notes: 'Batch baru masuk minggu lalu'
+          },
+          {
+            id: 'bm-10',
+            code: 'BM-26-010',
+            name: 'Bubble Wrap 125cm x 50m',
+            category: 'Kemasan',
+            supplier: 'CV Karton Jaya',
+            location: 'Palet C-05',
+            entryDate: daysAgoIso(3),
+            qty: 12,
+            unit: 'Roll',
+            notes: 'Pengiriman pagi'
+          }
+        ];
+      }
+
+      // --- State ---
+      let items = [];
+      let history = [];
+      let activeTab = 'queue';
+      let confirmCallback = null;
+      let chartAging = null;
+      let chartCategory = null;
+
+      function loadState() {
+        try {
+          const rawItems = localStorage.getItem(STORAGE_KEY_ITEMS);
+          const rawHistory = localStorage.getItem(STORAGE_KEY_HISTORY);
+          items = rawItems ? JSON.parse(rawItems) : createSampleItems();
+          history = rawHistory ? JSON.parse(rawHistory) : [];
+          if (!Array.isArray(items)) items = createSampleItems();
+          if (!Array.isArray(history)) history = [];
+        } catch (err) {
+          items = createSampleItems();
+          history = [];
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(items));
+          localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(history));
+        } catch (err) {
+          // Ignore storage quota / sandbox restrictions
+        }
+      }
+
+      // --- Security helper ---
+      function esc(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      // --- Toast ---
+      function showToast(message, type = 'success') {
+        const container = document.getElementById('toastContainer');
+        const colors = {
+          success: 'bg-slate-900 text-white border-slate-800',
+          error: 'bg-rose-600 text-white border-rose-700',
+          info: 'bg-blue-600 text-white border-blue-700'
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-sm font-medium fade-in ${colors[type] || colors.success}`;
+        toast.textContent = message;
+        container.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => toast.remove(), 260);
+        }, 2800);
+      }
+
+      // --- Modal Helpers ---
+      function openModal(id) {
+        document.getElementById(id).classList.remove('hidden');
+      }
+
+      function closeModal(id) {
+        document.getElementById(id).classList.add('hidden');
+      }
+
+      function openConfirm(title, message, onConfirm, confirmLabel = 'Ya, Hapus') {
+        document.getElementById('confirmTitle').textContent = title;
+        document.getElementById('confirmMessage').textContent = message;
+        document.getElementById('btnConfirmAction').textContent = confirmLabel;
+        confirmCallback = onConfirm;
+        openModal('modalConfirm');
+      }
+
+      // --- Filtering & Sorting ---
+      function getFilteredItems() {
+        const q = document.getElementById('searchInput').value.trim().toLowerCase();
+        const ageFilter = document.getElementById('filterAge').value;
+        const catFilter = document.getElementById('filterCategory').value;
+        const sortBy = document.getElementById('sortSelect').value;
+
+        const filtered = items.filter((item) => {
+          const days = getAgeDays(item.entryDate);
+          const status = getAgeStatus(days);
+          if (ageFilter !== 'all' && status.key !== ageFilter) return false;
+          if (catFilter !== 'all' && item.category !== catFilter) return false;
+          if (q) {
+            const haystack = `${item.code} ${item.name} ${item.category} ${item.supplier} ${item.location} ${item.notes || ''}`.toLowerCase();
+            if (!haystack.includes(q)) return false;
+          }
+          return true;
+        });
+
+        filtered.sort((a, b) => {
+          if (sortBy === 'oldest') {
+            return parseIsoDate(a.entryDate) - parseIsoDate(b.entryDate);
+          }
+          if (sortBy === 'newest') {
+            return parseIsoDate(b.entryDate) - parseIsoDate(a.entryDate);
+          }
+          if (sortBy === 'qty_desc') {
+            return Number(b.qty) - Number(a.qty);
+          }
+          return a.name.localeCompare(b.name, 'id');
+        });
+
+        return filtered;
+      }
+
+      // --- Rendering ---
+      function refreshCategoryDropdown() {
+        const select = document.getElementById('filterCategory');
+        const current = select.value;
+        const cats = [...new Set(items.map((i) => i.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id'));
+        select.innerHTML = '<option value="all">Semua Kategori</option>' +
+          cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+        if (cats.includes(current)) {
+          select.value = current;
+        }
+      }
+
+      function renderStats() {
+        const totalBatches = items.length;
+        const totalUnits = items.reduce((sum, i) => sum + (Number(i.qty) || 0), 0);
+        let criticalCount = 0;
+        let warningCount = 0;
+        let oldestItem = null;
+        let oldestDays = -1;
+
+        items.forEach((item) => {
+          const days = getAgeDays(item.entryDate);
+          if (days > 60) criticalCount++;
+          else if (days >= 30) warningCount++;
+          if (days > oldestDays) {
+            oldestDays = days;
+            oldestItem = item;
+          }
+        });
+
+        document.getElementById('badgeActiveCount').textContent = totalBatches;
+        document.getElementById('badgeHistoryCount').textContent = history.length;
+        document.getElementById('statTotalBatches').textContent = totalBatches;
+        document.getElementById('statTotalUnits').textContent = `${totalUnits.toLocaleString('id-ID')} unit tersimpan`;
+        document.getElementById('statOldestDays').textContent = oldestItem ? `${oldestDays} hr` : '0 hr';
+        document.getElementById('statOldestName').textContent = oldestItem ? `${oldestItem.name}` : 'Belum ada data';
+        document.getElementById('statCriticalCount').textContent = criticalCount;
+        document.getElementById('statWarningCount').textContent = warningCount;
+      }
+
+      function renderQueue() {
+        const list = getFilteredItems();
+        const sortBy = document.getElementById('sortSelect').value;
+        const maxDays = Math.max(90, ...items.map((i) => getAgeDays(i.entryDate)));
+
+        const sortLabels = {
+          oldest: 'Prioritas Terlama',
+          newest: 'Terbaru Masuk',
+          qty_desc: 'Stok Terbanyak',
+          name_asc: 'Urutan A–Z'
+        };
+        document.getElementById('filterSummary').textContent = `Menampilkan ${list.length} dari ${items.length} batch barang`;
+        document.getElementById('activeSortLabel').innerHTML = `<i data-lucide="arrow-up-narrow-wide" class="w-3 h-3"></i> ${sortLabels[sortBy] || 'Prioritas Terlama'}`;
+
+        const tbody = document.getElementById('tableBody');
+        const cardList = document.getElementById('cardList');
+        const emptyState = document.getElementById('emptyState');
+
+        if (list.length === 0) {
+          tbody.innerHTML = '';
+          cardList.innerHTML = '';
+          emptyState.classList.remove('hidden');
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+        emptyState.classList.add('hidden');
+
+        // Desktop table rows
+        tbody.innerHTML = list.map((item, idx) => {
+          const days = getAgeDays(item.entryDate);
+          const status = getAgeStatus(days);
+          const pct = Math.min(100, Math.round((days / maxDays) * 100));
+          const rankClass = (sortBy === 'oldest' && idx === 0)
+            ? 'bg-rose-600 text-white'
+            : (sortBy === 'oldest' && idx < 3)
+              ? 'bg-amber-100 text-amber-800'
+              : 'bg-slate-100 text-slate-600';
+
+          return `
+            <tr class="hover:bg-slate-50/80 transition">
+              <td class="px-4 py-3.5 text-center">
+                <span class="inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold ${rankClass}">${idx + 1}</span>
+              </td>
+              <td class="px-4 py-3.5">
+                <p class="font-semibold text-slate-900">${esc(item.name)}</p>
+                <div class="flex items-center gap-2 mt-0.5 text-xs text-slate-500">
+                  <span class="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">${esc(item.code)}</span>
+                  ${item.supplier ? `<span>• ${esc(item.supplier)}</span>` : ''}
+                </div>
+              </td>
+              <td class="px-4 py-3.5">
+                <p class="text-slate-800 font-medium">${esc(item.category)}</p>
+                <p class="text-xs text-slate-500 mt-0.5">${esc(item.location)}</p>
+              </td>
+              <td class="px-4 py-3.5 whitespace-nowrap text-slate-700">
+                ${formatDateId(item.entryDate)}
+              </td>
+              <td class="px-4 py-3.5">
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <span class="font-bold ${status.text}">${days} hari</span>
+                  <span class="text-slate-400">${pct}%</span>
+                </div>
+                <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div class="h-full rounded-full ${status.bar}" style="width: ${Math.max(4, pct)}%"></div>
+                </div>
+              </td>
+              <td class="px-4 py-3.5 text-right whitespace-nowrap">
+                <span class="font-semibold text-slate-900">${Number(item.qty).toLocaleString('id-ID')}</span>
+                <span class="text-xs text-slate-500">${esc(item.unit)}</span>
+              </td>
+              <td class="px-4 py-3.5 text-center whitespace-nowrap">
+                <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${status.badge}">${status.label}</span>
+              </td>
+              <td class="px-4 py-3.5 text-right whitespace-nowrap">
+                <div class="inline-flex items-center gap-1">
+                  <button type="button" data-action="dispatch" data-id="${esc(item.id)}" class="px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition cursor-pointer" title="Keluarkan barang">
+                    Keluar
+                  </button>
+                  <button type="button" data-action="edit" data-id="${esc(item.id)}" class="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition cursor-pointer" title="Edit">
+                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                  </button>
+                  <button type="button" data-action="delete" data-id="${esc(item.id)}" class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer" title="Hapus">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        // Mobile card items
+        cardList.innerHTML = list.map((item, idx) => {
+          const days = getAgeDays(item.entryDate);
+          const status = getAgeStatus(days);
+          const pct = Math.min(100, Math.round((days / maxDays) * 100));
+          return `
+            <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+              <div class="flex items-start justify-between gap-2 mb-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 mb-1">
+                    <span class="text-xs font-bold text-slate-500">#${idx + 1}</span>
+                    <span class="font-mono text-[11px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">${esc(item.code)}</span>
+                    <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${status.badge}">${status.label}</span>
+                  </div>
+                  <h3 class="font-semibold text-slate-900 text-sm">${esc(item.name)}</h3>
+                  <p class="text-xs text-slate-500 mt-0.5">${esc(item.category)} • ${esc(item.location)}${item.supplier ? ` • ${esc(item.supplier)}` : ''}</p>
+                </div>
+                <div class="text-right shrink-0">
+                  <p class="text-base font-bold ${status.text}">${days} hr</p>
+                  <p class="text-[11px] text-slate-500">${Number(item.qty).toLocaleString('id-ID')} ${esc(item.unit)}</p>
+                </div>
+              </div>
+              <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mb-3">
+                <div class="h-full rounded-full ${status.bar}" style="width: ${Math.max(4, pct)}%"></div>
+              </div>
+              <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
+                <span class="text-slate-500">Masuk: <strong class="text-slate-700">${formatDateId(item.entryDate)}</strong></span>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-action="dispatch" data-id="${esc(item.id)}" class="px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg cursor-pointer">Keluar</button>
+                  <button type="button" data-action="edit" data-id="${esc(item.id)}" class="p-1.5 text-slate-500 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer" title="Edit">
+                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <button type="button" data-action="delete" data-id="${esc(item.id)}" class="p-1.5 text-rose-600 bg-rose-50 border border-rose-200 rounded-lg cursor-pointer" title="Hapus">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderAnalytics() {
+        // Top 5 oldest list
+        const sortedOldest = [...items].sort((a, b) => parseIsoDate(a.entryDate) - parseIsoDate(b.entryDate)).slice(0, 5);
+        const topListEl = document.getElementById('topOldestList');
+        if (sortedOldest.length === 0) {
+          topListEl.innerHTML = '<p class="text-sm text-slate-500 py-4 text-center">Belum ada barang aktif di gudang.</p>';
+        } else {
+          topListEl.innerHTML = sortedOldest.map((item, idx) => {
+            const days = getAgeDays(item.entryDate);
+            const status = getAgeStatus(days);
+            return `
+              <div class="py-3 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="w-7 h-7 rounded-full bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center shrink-0">${idx + 1}</span>
+                  <div class="min-w-0">
+                    <p class="text-sm font-semibold text-slate-900 truncate">${esc(item.name)}</p>
+                    <p class="text-xs text-slate-500 truncate">${esc(item.code)} • ${esc(item.location)} • Masuk ${formatDateId(item.entryDate)}</p>
+                  </div>
+                </div>
+                <div class="text-right shrink-0 flex items-center gap-2">
+                  <span class="text-sm font-bold ${status.text}">${days} hari</span>
+                  <button type="button" data-action="dispatch" data-id="${esc(item.id)}" class="px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 cursor-pointer">
+                    Keluar
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+
+        if (typeof Chart === 'undefined') return;
+
+        // Aging bucket data
+        const buckets = [0, 0, 0, 0];
+        items.forEach((item) => {
+          const days = getAgeDays(item.entryDate);
+          if (days > 60) buckets[0]++;
+          else if (days >= 30) buckets[1]++;
+          else if (days >= 14) buckets[2]++;
+          else buckets[3]++;
+        });
+
+        const agingCtx = document.getElementById('chartAging').getContext('2d');
+        if (chartAging) chartAging.destroy();
+        chartAging = new Chart(agingCtx, {
+          type: 'bar',
+          data: {
+            labels: ['Kritis (>60 hr)', 'Perhatian (30-60 hr)', 'Normal (14-29 hr)', 'Baru (<14 hr)'],
+            datasets: [{
+              label: 'Jumlah Batch',
+              data: buckets,
+              backgroundColor: ['#f43f5e', '#f59e0b', '#0ea5e9', '#10b981'],
+              borderRadius: 8,
+              maxBarThickness: 56
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false }
+            },
+            scales: {
+              y: {
+                beginAtZero: true,
+                ticks: { stepSize: 1, precision: 0 },
+                grid: { color: '#f1f5f9' }
+              },
+              x: {
+                grid: { display: false }
+              }
+            }
+          }
+        });
+
+        // Category unit breakdown
+        const catMap = {};
+        items.forEach((item) => {
+          const key = item.category || 'Lainnya';
+          catMap[key] = (catMap[key] || 0) + (Number(item.qty) || 0);
+        });
+        const catLabels = Object.keys(catMap);
+        const catValues = Object.values(catMap);
+        const palette = ['#2563eb', '#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#64748b'];
+
+        const catCtx = document.getElementById('chartCategory').getContext('2d');
+        if (chartCategory) chartCategory.destroy();
+        chartCategory = new Chart(catCtx, {
+          type: 'doughnut',
+          data: {
+            labels: catLabels.length ? catLabels : ['Kosong'],
+            datasets: [{
+              data: catValues.length ? catValues : [1],
+              backgroundColor: catLabels.length ? catLabels.map((_, i) => palette[i % palette.length]) : ['#e2e8f0'],
+              borderWidth: 2,
+              borderColor: '#ffffff'
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: {
+                position: 'bottom',
+                labels: { boxWidth: 12, padding: 14, font: { size: 12 } }
+              }
+            }
+          }
+        });
+      }
+
+      function renderHistory() {
+        const tbody = document.getElementById('historyBody');
+        const empty = document.getElementById('emptyHistory');
+        if (history.length === 0) {
+          tbody.innerHTML = '';
+          empty.classList.remove('hidden');
+          return;
+        }
+        empty.classList.add('hidden');
+        tbody.innerHTML = history.map((h) => `
+          <tr class="hover:bg-slate-50/80 transition">
+            <td class="px-4 py-3 whitespace-nowrap text-slate-700">${formatDateId(h.exitDate)}</td>
+            <td class="px-4 py-3">
+              <p class="font-semibold text-slate-900">${esc(h.name)}</p>
+              <p class="text-xs font-mono text-slate-500">${esc(h.code)}</p>
+            </td>
+            <td class="px-4 py-3 whitespace-nowrap text-slate-600">${formatDateId(h.entryDate)}</td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">${h.storedDays} hari</span>
+            </td>
+            <td class="px-4 py-3 text-right whitespace-nowrap font-semibold text-slate-900">
+              ${Number(h.qty).toLocaleString('id-ID')} <span class="text-xs font-normal text-slate-500">${esc(h.unit)}</span>
+            </td>
+            <td class="px-4 py-3 text-slate-600">${esc(h.recipient || '-')}</td>
+          </tr>
+        `).join('');
+      }
+
+      function renderAll() {
+        refreshCategoryDropdown();
+        renderStats();
+        renderQueue();
+        renderHistory();
+        if (activeTab === 'analytics') {
+          renderAnalytics();
+        }
+      }
+
+      // --- Tab Switching ---
+      function switchTab(tab) {
+        activeTab = tab;
+        const views = { queue: 'viewQueue', analytics: 'viewAnalytics', history: 'viewHistory' };
+        Object.entries(views).forEach(([key, elId]) => {
+          document.getElementById(elId).classList.toggle('hidden', key !== tab);
+        });
+        document.querySelectorAll('[data-tab]').forEach((btn) => {
+          const isActive = btn.dataset.tab === tab;
+          btn.classList.toggle('tab-active', isActive);
+          btn.classList.toggle('tab-inactive', !isActive);
+        });
+        if (tab === 'analytics') {
+          renderAnalytics();
+        }
+      }
+
+      // --- Item CRUD ---
+      function openAddModal() {
+        document.getElementById('modalItemTitle').textContent = 'Tambah Barang Masuk';
+        document.getElementById('formItem').reset();
+        document.getElementById('itemId').value = '';
+        document.getElementById('itemDate').value = toIsoDate(getTodayDate());
+        document.getElementById('itemUnit').value = 'Pcs';
+        const nextNum = String(items.length + history.length + 1).padStart(3, '0');
+        document.getElementById('itemCode').value = `BM-26-${nextNum}`;
+        openModal('modalItem');
+      }
+
+      function openEditModal(id) {
+        const item = items.find((i) => i.id === id);
+        if (!item) return;
+        document.getElementById('modalItemTitle').textContent = 'Edit Barang Masuk';
+        document.getElementById('itemId').value = item.id;
+        document.getElementById('itemCode').value = item.code;
+        document.getElementById('itemName').value = item.name;
+        document.getElementById('itemCategory').value = item.category;
+        document.getElementById('itemSupplier').value = item.supplier || '';
+        document.getElementById('itemLocation').value = item.location;
+        document.getElementById('itemDate').value = item.entryDate;
+        document.getElementById('itemQty').value = item.qty;
+        document.getElementById('itemUnit').value = item.unit;
+        document.getElementById('itemNotes').value = item.notes || '';
+        openModal('modalItem');
+      }
+
+      function openDispatchModal(id) {
+        const item = items.find((i) => i.id === id);
+        if (!item) return;
+        const days = getAgeDays(item.entryDate);
+        document.getElementById('dispatchItemId').value = item.id;
+        document.getElementById('dispatchItemName').textContent = `${item.name} (${item.code})`;
+        document.getElementById('dispatchItemMeta').textContent = `Masuk ${formatDateId(item.entryDate)} (${days} hari lalu) • Lokasi: ${item.location}`;
+        const qtyInput = document.getElementById('dispatchQty');
+        qtyInput.value = item.qty;
+        qtyInput.max = item.qty;
+        document.getElementById('dispatchMaxHint').textContent = `Tersedia: ${item.qty} ${item.unit}`;
+        document.getElementById('dispatchDate').value = toIsoDate(getTodayDate());
+        document.getElementById('dispatchRecipient').value = '';
+        openModal('modalDispatch');
+      }
+
+      // --- CSV Export & Import ---
+      function csvEscape(val) {
+        const s = String(val ?? '');
+        if (/[",\n\r]/.test(s)) {
+          return '"' + s.replace(/"/g, '""') + '"';
+        }
+        return s;
+      }
+
+      function exportCsv() {
+        const sorted = [...items].sort((a, b) => parseIsoDate(a.entryDate) - parseIsoDate(b.entryDate));
+        const header = ['Urutan_FIFO', 'Kode_Batch', 'Nama_Barang', 'Kategori', 'Supplier', 'Lokasi_Rak', 'Tanggal_Masuk', 'Lama_Hari', 'Status', 'Stok', 'Satuan', 'Catatan'];
+        const rows = sorted.map((item, i) => {
+          const days = getAgeDays(item.entryDate);
+          const status = getAgeStatus(days).label;
+          return [
+            i + 1, item.code, item.name, item.category, item.supplier || '',
+            item.location, item.entryDate, days, status, item.qty, item.unit, item.notes || ''
+          ].map(csvEscape).join(',');
+        });
+        const csvContent = '\uFEFF' + [header.join(','), ...rows].join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `barang_masuk_fifo_${toIsoDate(getTodayDate())}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('File CSV berhasil diunduh');
+      }
+
+      function parseCsvLine(line) {
+        const result = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+              cur += '"';
+              i++;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (ch === ',' && !inQuotes) {
+            result.push(cur.trim());
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        result.push(cur.trim());
+        return result;
+      }
+
+      function processCsvImport(rawText, replaceMode) {
+        const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        if (lines.length === 0) {
+          showToast('Teks CSV masih kosong', 'error');
+          return;
+        }
+        const imported = [];
+        lines.forEach((line, idx) => {
+          const cols = parseCsvLine(line);
+          // Skip header line
+          if (idx === 0 && /kode|nama/i.test(cols[0] + ' ' + (cols[1] || ''))) return;
+          if (cols.length < 7) return;
+          const dateStr = cols[5];
+          const qtyVal = Math.max(1, parseInt(cols[6], 10) || 1);
+          imported.push({
+            id: 'bm-imp-' + Date.now() + '-' + idx,
+            code: cols[0] || `BM-IMP-${idx + 1}`,
+            name: cols[1] || 'Barang Tanpa Nama',
+            category: cols[2] || 'Lainnya',
+            supplier: cols[3] || '',
+            location: cols[4] || '-',
+            entryDate: /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : toIsoDate(getTodayDate()),
+            qty: qtyVal,
+            unit: cols[7] || 'Pcs',
+            notes: cols[8] || ''
+          });
+        });
+
+        if (imported.length === 0) {
+          showToast('Format CSV tidak dikenali. Gunakan minimal 7 kolom.', 'error');
+          return;
+        }
+        if (replaceMode) {
+          items = imported;
+        } else {
+          items = [...items, ...imported];
+        }
+        saveState();
+        renderAll();
+        closeModal('modalImport');
+        document.getElementById('csvTextArea').value = '';
+        document.getElementById('csvFileInput').value = '';
+        showToast(`${imported.length} barang berhasil diimpor`);
+      }
+
+      // --- Event Listeners ---
+      function bindEvents() {
+        document.querySelectorAll('[data-tab]').forEach((btn) => {
+          btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+        });
+
+        document.querySelectorAll('[data-close]').forEach((btn) => {
+          btn.addEventListener('click', () => closeModal(btn.dataset.close));
+        });
+
+        document.getElementById('btnOpenAdd').addEventListener('click', openAddModal);
+        document.getElementById('btnEmptyAdd').addEventListener('click', openAddModal);
+        document.getElementById('btnOpenImport').addEventListener('click', () => openModal('modalImport'));
+        document.getElementById('btnExportCsv').addEventListener('click', exportCsv);
+        document.getElementById('btnBackToQueue').addEventListener('click', () => switchTab('queue'));
+
+        // KPI quick filters
+        document.getElementById('kpiAll').addEventListener('click', () => {
+          document.getElementById('filterAge').value = 'all';
+          document.getElementById('sortSelect').value = 'oldest';
+          switchTab('queue');
+          renderQueue();
+        });
+        document.getElementById('kpiOldest').addEventListener('click', () => {
+          document.getElementById('filterAge').value = 'all';
+          document.getElementById('sortSelect').value = 'oldest';
+          switchTab('queue');
+          renderQueue();
+        });
+        document.getElementById('kpiCritical').addEventListener('click', () => {
+          document.getElementById('filterAge').value = 'critical';
+          document.getElementById('sortSelect').value = 'oldest';
+          switchTab('queue');
+          renderQueue();
+        });
+        document.getElementById('kpiWarning').addEventListener('click', () => {
+          document.getElementById('filterAge').value = 'warning';
+          document.getElementById('sortSelect').value = 'oldest';
+          switchTab('queue');
+          renderQueue();
+        });
+
+        // Filters
+        ['searchInput', 'filterAge', 'filterCategory', 'sortSelect'].forEach((id) => {
+          const ev = id === 'searchInput' ? 'input' : 'change';
+          document.getElementById(id).addEventListener(ev, renderQueue);
+        });
+
+        document.getElementById('btnResetFilter').addEventListener('click', () => {
+          document.getElementById('searchInput').value = '';
+          document.getElementById('filterAge').value = 'all';
+          document.getElementById('filterCategory').value = 'all';
+          document.getElementById('sortSelect').value = 'oldest';
+          renderQueue();
+        });
+
+        document.getElementById('btnResetSample').addEventListener('click', () => {
+          openConfirm(
+            'Reset Data Contoh?',
+            'Semua perubahan data barang aktif saat ini akan dikembalikan ke 10 data contoh awal.',
+            () => {
+              items = createSampleItems();
+              saveState();
+              renderAll();
+              showToast('Data contoh berhasil dikembalikan', 'info');
+            },
+            'Reset'
+          );
+        });
+
+        // Event delegation for row / card actions
+        document.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-action]');
+          if (!btn) return;
+          const action = btn.dataset.action;
+          const id = btn.dataset.id;
+          if (action === 'edit') openEditModal(id);
+          else if (action === 'dispatch') openDispatchModal(id);
+          else if (action === 'delete') {
+            const target = items.find((i) => i.id === id);
+            if (!target) return;
+            openConfirm(
+              'Hapus Barang?',
+              `Yakin ingin menghapus "${target.name}" (${target.code}) dari daftar barang masuk?`,
+              () => {
+                items = items.filter((i) => i.id !== id);
+                saveState();
+                renderAll();
+                showToast('Barang berhasil dihapus');
+              }
+            );
+          }
+        });
+
+        // Save Add/Edit form
+        document.getElementById('formItem').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const id = document.getElementById('itemId').value;
+          const payload = {
+            id: id || ('bm-' + Date.now()),
+            code: document.getElementById('itemCode').value.trim(),
+            name: document.getElementById('itemName').value.trim(),
+            category: document.getElementById('itemCategory').value.trim(),
+            supplier: document.getElementById('itemSupplier').value.trim(),
+            location: document.getElementById('itemLocation').value.trim(),
+            entryDate: document.getElementById('itemDate').value,
+            qty: Math.max(1, parseInt(document.getElementById('itemQty').value, 10) || 1),
+            unit: document.getElementById('itemUnit').value.trim() || 'Pcs',
+            notes: document.getElementById('itemNotes').value.trim()
+          };
+
+          if (id) {
+            const idx = items.findIndex((i) => i.id === id);
+            if (idx !== -1) items[idx] = payload;
+            showToast('Perubahan barang disimpan');
+          } else {
+            items.push(payload);
+            showToast('Barang masuk baru ditambahkan');
+          }
+          saveState();
+          renderAll();
+          closeModal('modalItem');
+        });
+
+        // Process Dispatch form
+        document.getElementById('formDispatch').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const id = document.getElementById('dispatchItemId').value;
+          const item = items.find((i) => i.id === id);
+          if (!item) return;
+
+          const qtyOut = parseInt(document.getElementById('dispatchQty').value, 10) || 0;
+          if (qtyOut <= 0 || qtyOut > item.qty) {
+            showToast(`Jumlah keluar harus antara 1 dan ${item.qty}`, 'error');
+            return;
+          }
+          const exitDate = document.getElementById('dispatchDate').value || toIsoDate(getTodayDate());
+          const recipient = document.getElementById('dispatchRecipient').value.trim();
+          const storedDays = getAgeDays(item.entryDate, parseIsoDate(exitDate));
+
+          history.unshift({
+            id: 'his-' + Date.now(),
+            code: item.code,
+            name: item.name,
+            entryDate: item.entryDate,
+            exitDate,
+            storedDays,
+            qty: qtyOut,
+            unit: item.unit,
+            recipient
+          });
+
+          if (qtyOut === item.qty) {
+            items = items.filter((i) => i.id !== id);
+          } else {
+            item.qty -= qtyOut;
+          }
+
+          saveState();
+          renderAll();
+          closeModal('modalDispatch');
+          showToast(`${qtyOut} ${item.unit} ${item.name} dikeluarkan`);
+        });
+
+        // Clear history
+        document.getElementById('btnClearHistory').addEventListener('click', () => {
+          if (history.length === 0) return;
+          openConfirm(
+            'Bersihkan Riwayat?',
+            'Semua catatan barang keluar akan dihapus permanen.',
+            () => {
+              history = [];
+              saveState();
+              renderAll();
+              showToast('Riwayat barang keluar dibersihkan', 'info');
+            },
+            'Bersihkan'
+          );
+        });
+
+        // Confirm modal action
+        document.getElementById('btnConfirmAction').addEventListener('click', () => {
+          closeModal('modalConfirm');
+          if (typeof confirmCallback === 'function') {
+            const fn = confirmCallback;
+            confirmCallback = null;
+            fn();
+          }
+        });
+
+        // CSV Import file reading
+        document.getElementById('csvFileInput').addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            document.getElementById('csvTextArea').value = ev.target.result || '';
+          };
+          reader.readAsText(file);
+        });
+
+        document.getElementById('btnProcessImport').addEventListener('click', () => {
+          const raw = document.getElementById('csvTextArea').value;
+          const replaceMode = document.getElementById('csvReplaceMode').checked;
+          processCsvImport(raw, replaceMode);
+        });
+
+        document.getElementById('btnDownloadTemplate').addEventListener('click', () => {
+          const sample = [
+            'kode,nama,kategori,supplier,lokasi,tanggal_masuk,qty,satuan,catatan',
+            `BM-26-101,Lampu LED 12W,Elektronik,PT Cahaya,Rak A-03,${daysAgoIso(70)},35,Pcs,Batch prioritas`,
+            `BM-26-102,Plastik Wrapping,Kemasan,CV Karton Jaya,Rak C-02,${daysAgoIso(25)},20,Roll,SJ #512`
+          ].join('\n');
+          const blob = new Blob(['\uFEFF' + sample], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'template_barang_masuk.csv';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+        });
+      }
+
+      // --- Init ---
+      loadState();
+      document.getElementById('todayLabel').textContent = formatDateId(toIsoDate(getTodayDate()));
+      bindEvents();
+      renderAll();
+      if (window.lucide) lucide.createIcons();
+    })();
+  </script>
+</body>
+</html>
